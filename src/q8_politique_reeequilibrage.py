@@ -32,40 +32,37 @@ def politique_req():
 
     # Association dynamique de la politique de rééquilibrage à chaque type (sans numéro en dur)
     resume_clusters = stations.groupby("cluster").agg(
-        interventions_moy=("altitude_m", "mean"),
-        capacite_moy=("interventions_mois", "mean"),
+        interventions_moy=("interventions_mois", "mean"),
+        capacite_moy=("capacite", "mean"),
     )
 
     cluster_prioritaire = resume_clusters["interventions_moy"].idxmax()
     autres_clusters = resume_clusters.drop(index=cluster_prioritaire)
     cluster_regulation = autres_clusters["capacite_moy"].idxmax()
 
+    # Le nom du type et la politique sont déduits des moyennes, pas du numéro du cluster
     politiques = {}
+    noms_clusters = {}
     for c in resume_clusters.index:
         if c == cluster_prioritaire:
-            politiques[c] = "Priorité haute dès 7h"
+            politiques[c] = "prioritaire"
+            noms_clusters[c] = "Stations saturées (gares)"
         elif c == cluster_regulation:
-            politiques[c] = "Régulation standard en journée"
+            politiques[c] = "standard"
+            noms_clusters[c] = "Grandes stations en plaine"
         else:
-            politiques[c] = "Passage sur seuil (pas à 7h)"
-
-    stations["politique"] = stations["cluster"].map(politiques)
+            politiques[c] = "ciblee"
+            noms_clusters[c] = "Stations en altitude"
 
     # Affichage du tableau de décision par type
-    noms_clusters = {
-        0: "Stations en altitude",
-        1: "Grandes stations en plaine",
-        2: "Stations saturées (gares)",
-    }
-
     noms_politiques = {
-        "prioritaire": "Rééquilibrage prioritaire",
-        "standard": "Suivi normal",
-        "ciblee": "Intervention si alerte",
+        "prioritaire": "Rééquilibrage prioritaire dès 7h",
+        "standard": "Régulation standard en journée",
+        "ciblee": "Intervention si alerte (pas à 7h)",
     }
 
     stations["type_station"] = stations["cluster"].map(noms_clusters)
-    stations["politique"] = stations["politique"].replace(noms_politiques)
+    stations["politique"] = stations["cluster"].map(politiques).map(noms_politiques)
 
     print("Politique de rééquilibrage par type")
     tableau = (

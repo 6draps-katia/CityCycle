@@ -77,11 +77,7 @@ def flux_station_heure(df_trajets, df_stations):
 
     df = pd.concat([dep, arr], axis=1)
     grille = pd.MultiIndex.from_product(
-<<<<<<< HEAD
-        [stations.station_id, range(24)], names=["station", "heure"]
-=======
         [df_stations.station_id, HEURES_JOURNEE], names=["station", "heure"]
->>>>>>> 3910197 (features.py ajouté)
     )
     df = df.reindex(grille).fillna(0).astype(int)
 
@@ -89,22 +85,13 @@ def flux_station_heure(df_trajets, df_stations):
     df = df.reset_index()
     df["solde_cumule"] = df.groupby("station")["solde"].cumsum()
 
-<<<<<<< HEAD
-    return df.merge(stations, left_on="station", right_on="station_id").drop(
-=======
     return df.merge(df_stations, left_on="station", right_on="station_id").drop(
->>>>>>> 3910197 (features.py ajouté)
         columns="station_id"
     )
 
 
-<<<<<<< HEAD
-def profil_stations(flux, stations):
-    """Un profil par station : volume, pointes matin/soir, solde, taux de vidage.
-=======
 def profil_stations(flux, df_stations):
     """Un profil par station : volume, pointes matin/soir, solde, part de départs.
->>>>>>> 3910197 (features.py ajouté)
 
     Table d'entrée de Q7 (k-means) et de Q8 (politique par type).
     """
@@ -121,14 +108,6 @@ def profil_stations(flux, df_stations):
         "arr_soir": creneau((16, 19)).arrivees.sum(),
     }).fillna(0)
     P["solde_total"] = P.arr_total - P.dep_total
-<<<<<<< HEAD
-    P["taux_vidage"] = P.dep_total / (P.dep_total + P.arr_total)
-    return P.join(
-        stations.set_index("station_id")[
-            ["type_quartier", "capacite", "altitude_m", "interventions_mois"]
-        ]
-    ).reset_index().rename(columns={"index": "station"})
-=======
 
     # Part des départs dans les mouvements : proche de 1 = station qui se vide,
     # proche de 0 = station qui se remplit, 0.5 = équilibre.
@@ -141,7 +120,6 @@ def profil_stations(flux, df_stations):
         ]
     )
     return P.reset_index().rename(columns={"index": "station"})
->>>>>>> 3910197 (features.py ajouté)
 
 
 def solde_quartier_heure(flux):
@@ -153,15 +131,6 @@ def solde_quartier_heure(flux):
     )
 
 
-<<<<<<< HEAD
-def usage_horaire(trajets):
-    """Nombre de trajets par heure, avec le détail jour de semaine / week-end.
-
-    Table d'entrée de Q3 et Q4 (profil horaire à modéliser).
-    """
-    return (
-        trajets.groupby(["heure", "weekend", "heure_pointe"])
-=======
 def flux_station_jour_heure(df_trajets, df_stations):
     """Départs par station et par heure, détaillés par jour de la semaine.
 
@@ -184,42 +153,12 @@ def usage_horaire(df_trajets):
     """Nombre de trajets par heure, avec le détail jour de semaine / week-end."""
     return (
         df_trajets.groupby(["heure", "weekend", "heure_pointe"])
->>>>>>> 3910197 (features.py ajouté)
         .size()
         .rename("nb_trajets")
         .reset_index()
     )
 
 
-<<<<<<< HEAD
-def profil_abonnes(abonnes):
-    """Table de modélisation Q5/Q6 : variables explicatives et cible churn.
-
-    `cible` est la variable à prédire (1 = ne renouvelle pas).
-    """
-    X = abonnes.drop(columns=["a_renouvele", "target_churn"], errors="ignore")
-    X = pd.get_dummies(X, columns=["formule"], drop_first=False)
-    numeriques = [c for c in X.columns if c != "abonne_id"]
-    X[numeriques] = X[numeriques].astype(float)
-    X["cible"] = abonnes.target_churn.astype(int).values
-    return X
-
-
-if __name__ == "__main__":
-    import sys
-
-    t, s, a = charger(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
-    f = flux_station_heure(t, s)
-    f.to_csv("outputs/flux_station_heure.csv", index=False)
-    profil_stations(f, s).to_csv("outputs/profil_stations.csv", index=False)
-    solde_quartier_heure(f).to_csv("outputs/solde_quartier_heure.csv", index=False)
-    usage_horaire(t).to_csv("outputs/usage_horaire.csv", index=False)
-    if a is not None:
-        profil_abonnes(a).to_csv("outputs/profil_abonnes.csv", index=False)
-
-    print("trajets", len(t), "| flux", f.shape, "| stations", s.station_id.nunique())
-    print("total departs/arrivees :", f[["departs", "arrivees"]].sum().to_dict())
-=======
 def profil_abonnes(df_abonnes):
     """Table de modélisation Q5/Q6 : variables explicatives et cible churn.
 
@@ -275,4 +214,3 @@ def executer(ecrire=True):
 
 if __name__ == "__main__":
     executer()
->>>>>>> 3910197 (features.py ajouté)

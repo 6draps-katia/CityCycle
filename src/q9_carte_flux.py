@@ -29,8 +29,12 @@ from scipy.spatial.distance import cdist
 from scipy.stats import spearmanr
 from sklearn.cluster import DBSCAN
 
-from data_loader import get_prepared_dataset
-from features import preparer_trajets
+try:  # importé par run_analysis.py (package src)
+    from .data_loader import get_prepared_dataset
+    from .features import preparer_trajets
+except ImportError:  # lancé directement : python3 src/q9_carte_flux.py
+    from data_loader import get_prepared_dataset
+    from features import preparer_trajets
 
 RACINE = Path(__file__).resolve().parent.parent
 SORTIE = RACINE / "outputs"
@@ -49,9 +53,8 @@ def distance_segment_point(p, a, b):
     return np.hypot(*(p - (a + u[:, None] * ab)).T)
 
 
-def main():
+def analyse(df_stations, df_trajets):
     FIG.mkdir(parents=True, exist_ok=True)
-    df_stations, df_trajets, _ = get_prepared_dataset()
     t = preparer_trajets(df_trajets)
     s = df_stations.set_index("station_id").copy()
     xy = s[["longitude_km", "latitude_km"]].values
@@ -60,7 +63,8 @@ def main():
     a = s.loc[t.station_depart, ["longitude_km", "latitude_km"]].values
     b = s.loc[t.station_arrivee, ["longitude_km", "latitude_km"]].values
     eucl = np.hypot(*(a - b).T)
-    ecart = (t.distance_km.values / eucl - 1)
+    # les boucles (départ = arrivée) ont une distance nulle : on les écarte du rapport
+    ecart = (t.distance_km.values[eucl > 0] / eucl[eucl > 0] - 1)
     print("Contrôle distance_km / distance entre stations : écart max %.1f %%, médian %.2f %%"
           % (100 * np.abs(ecart).max(), 100 * np.median(np.abs(ecart))))
 
@@ -108,6 +112,8 @@ def main():
     print("\nSites candidats (traversés par >= 10 trajets, station la plus proche >= 1 km) :\n",
           cand.round(2).to_string())
     ref = grille[grille.dist_station_km < 0.5].trajets_traversants.mean()
+    # repère : 90e centile du trafic traversant des points déjà desservis (< 500 m d'une station)
+    ref_p90 = grille[grille.dist_station_km < 0.5].trajets_traversants.quantile(0.9)
     print("Pour comparaison : trafic traversant moyen d'un point à <500 m d'une station : %.0f trajets" % ref)
 
     # --- 3. saturation
@@ -152,6 +158,70 @@ def main():
     fig.savefig(FIG / "q9_carte.png", dpi=150)
     plt.close(fig)
 
+    return {
+        "ecart_median": 100 * np.median(np.abs(ecart)), "n_zones": int((resume.index != "isolées").sum()),
+        "part_inter": 100 * inter.mean(), "candidats": cand, "ref_traversant": ref, "ref_p90": ref_p90,
+        "mvt_iso": iso.mouvements.sum() / iso.capacite.sum(),
+        "mvt_reseau": s.mouvements.sum() / s.capacite.sum(), "r_cap": r_cap,
+        "n_isolees": int((s.zone == -1).sum()), "top_sollicitees": list(sat.index[:3]),
+    }
+
+
+def run(stations, trajets, abonnes):
+    r = analyse(stations, trajets)
+    cand, ref = r["candidats"], r["ref_traversant"]
+    if len(cand):
+        meilleur = cand.iloc[0]
+        detail_cand = (
+            f"{len(cand)} sites candidats ; le meilleur ({cand.index[0]}, x = {meilleur.x_km:.2f} km, "
+            f"y = {meilleur.y_km:.2f} km) est traversé par {int(meilleur.trajets_traversants)} trajets, "
+            f"contre {ref:.0f} en moyenne pour un point à moins de 500 m d'une station existante "
+            f"(90e centile : {r['ref_p90']:.0f})"
+        )
+        # Un site n'est retenu que s'il dépasse 90 % des points déjà desservis
+        exceptionnel = meilleur.trajets_traversants > r["ref_p90"]
+    else:
+        detail_cand, exceptionnel = "aucun site candidat traversé par au moins 10 trajets", False
+    conclusion = (
+        "Le meilleur site est plus traversé que 90 % des zones déjà desservies : "
+        "piste à creuser avant d'ouvrir."
+        if exceptionnel else
+        "Même le meilleur site n'est pas plus traversé qu'une zone déjà desservie : "
+        "les données ne montrent pas de zone ignorée par le réseau."
+    )
+    return {
+        "question": "Q9",
+        "chiffre_cle": f"{detail_cand}. {conclusion}",
+        "methode": (
+            f"DBSCAN sur les coordonnées des stations ({r['n_zones']} zones denses, "
+            f"{r['n_isolees']} stations isolées), matrice de flux zone -> zone, trafic des segments "
+            f"départ-arrivée passant à moins de {RAYON_CORRIDOR_KM * 1000:.0f} m des points de grille "
+            f"situés à au moins {SEUIL_TROU_KM:.0f} km de toute station, et mouvements par place."
+        ),
+        "verification": (
+            f"distance_km comparée à la distance entre stations : écart médian {r['ecart_median']:.2f} %, "
+            "donc aucun détour détectable. Mouvements par place : stations isolées "
+            f"{r['mvt_iso']:.2f} contre {r['mvt_reseau']:.2f} pour le réseau. Limite : un trajet tracé "
+            "en ligne droite qui passe près d'un point ne prouve pas que des usagers veulent s'y arrêter."
+        ),
+        "decision": (
+            "Ne pas ouvrir de station : les données ne montrent pas de zone ignorée par le réseau. "
+            f"Piste : la capacité ne suit pas la demande (corrélation {r['r_cap']:+.2f}) ; les stations "
+            f"les plus sollicitées par place ({', '.join(r['top_sollicitees'])}) sont de petites "
+            "stations, à vérifier sur place avant de les agrandir."
+            if not exceptionnel else
+            f"Étudier en priorité l'ouverture d'une station au site {cand.index[0]}, "
+            "à valider par une enquête ou un comptage sur place."
+        ),
+        "gain": (
+            "Sans objet : aucune ouverture n'est décidée."
+            if not exceptionnel else
+            "Sans objet tant que le site n'est pas validé sur place."
+        ),
+        "figures": ["outputs/figures/q9_carte.png"],
+    }
+
 
 if __name__ == "__main__":
-    main()
+    for cle, valeur in run(*get_prepared_dataset()).items():
+        print(f"{cle.upper()} :\n  {valeur}\n")

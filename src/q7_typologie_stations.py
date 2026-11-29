@@ -4,7 +4,7 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from sklearn.preprocessing import StandardScaler
-
+from pathlib import Path
 from data_loader import get_prepared_dataset
 from features import flux_station_heure, profil_stations
 
@@ -47,7 +47,6 @@ def analyse_stations():
           interventions_moy=("interventions_mois", "mean"),
           dep_matin_moy=("dep_matin", "mean"),
           arr_matin_moy=("arr_matin", "mean"),
-          taux_vidage_moy=("taux_vidage", "mean"),
       )
       .round(1)
   )
@@ -120,6 +119,8 @@ def analyse_stations():
   ax.legend(frameon=True, facecolor="white", framealpha=0.95, loc="upper right")
 
   plt.tight_layout()
+  Path("outputs/figures").mkdir(parents=True, exist_ok=True)
+  plt.savefig("outputs/figures/q7_clusters.png", dpi=150)
   plt.show()
 
   return df_profil

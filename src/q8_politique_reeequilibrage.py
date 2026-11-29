@@ -5,7 +5,7 @@ from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
 from data_loader import get_prepared_dataset
 from features import flux_station_heure, profil_stations
-
+from pathlib import Path
 
 def politique_req():
     # Chargement des données nettoyées (stations et trajets)
@@ -32,8 +32,8 @@ def politique_req():
 
     # Association dynamique de la politique de rééquilibrage à chaque type (sans numéro en dur)
     resume_clusters = stations.groupby("cluster").agg(
-        interventions_moy=("altitude_m", "mean"),
-        capacite_moy=("interventions_mois", "mean"),
+        interventions_moy=("interventions_mois", "mean"),
+        capacite_moy=("capacite", "mean"),
     )
 
     cluster_prioritaire = resume_clusters["interventions_moy"].idxmax()
@@ -58,14 +58,7 @@ def politique_req():
         2: "Stations saturées (gares)",
     }
 
-    noms_politiques = {
-        "prioritaire": "Rééquilibrage prioritaire",
-        "standard": "Suivi normal",
-        "ciblee": "Intervention si alerte",
-    }
-
     stations["type_station"] = stations["cluster"].map(noms_clusters)
-    stations["politique"] = stations["politique"].replace(noms_politiques)
 
     print("Politique de rééquilibrage par type")
     tableau = (
@@ -82,6 +75,22 @@ def politique_req():
     )
     print(tableau.to_string())
 
+    #solde par cluster
+    solde_par_cluster = stations.groupby("cluster")["solde_matin"].mean()
+    couleurs_barres = ["#d9534f" if v < 0 else "#2e9e6b" for v in solde_par_cluster]
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.bar(solde_par_cluster.index.astype(str), solde_par_cluster.values, color=couleurs_barres)
+    ax.axhline(0, color="black", linewidth=1)
+    ax.set_title("Solde moyen du matin (arrivées - départs) par cluster", fontweight="bold")
+    ax.set_xlabel("Cluster")
+    ax.set_ylabel("Solde moyen (arrivées - départs)")
+    ax.grid(axis="y", alpha=0.3)
+    plt.tight_layout()
+    Path("outputs/figures").mkdir(parents=True, exist_ok=True)
+    plt.savefig("outputs/figures/q8_solde.png", dpi=150)
+    plt.show()
+
     #interventions moyennes par cluster
     plt.figure(figsize=(8, 5))
     sns.barplot(data=stations, x="cluster", y="interventions_mois", hue="politique", dodge=False)
@@ -90,17 +99,21 @@ def politique_req():
     plt.ylabel("Interventions / mois")
     plt.grid(axis="y", alpha=0.3)
     plt.tight_layout()
+    Path("outputs/figures").mkdir(parents=True, exist_ok=True)
+    plt.savefig("outputs/figures/q8_intrv_moy.png", dpi=150)
     plt.show()
 
     #départs vs arrivées le matin (6h-9h)
     flux_moy = stations.groupby("cluster")[["departs_matin", "arrivees_matin"]].mean()
     flux_moy.plot(kind="bar", figsize=(10, 5))
-    plt.title("Départs vs Arrivées le matin (6h-9h)")
+    plt.title("Départs vs Arrivées le matin (7h-9h)")
     plt.xlabel("Type de station (cluster)")
     plt.ylabel("Nombre moyen de trajets")
     plt.xticks(rotation=0)
     plt.legend(["Départs matin", "Arrivées matin"])
     plt.grid(axis="y", alpha=0.6)
+    Path("outputs/figures").mkdir(parents=True, exist_ok=True)
+    plt.savefig("outputs/figures/q8_departs_arrivees.png", dpi=150)
     plt.show()
 
     return stations

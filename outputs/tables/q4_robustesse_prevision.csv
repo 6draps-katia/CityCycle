@@ -1,0 +1,5 @@
+,departs_7_9h,part_7_9h,part_tous_trajets,attendu,ecart,ecart_en_marges,verdict
+pluie,43,0.264,0.237,38.587,4.413,0.813,dans la marge du hasard
+froid,19,0.117,0.093,15.201,3.799,1.023,dans la marge du hasard
+chaud,8,0.049,0.053,8.653,-0.653,-0.228,dans la marge du hasard
+weekend,36,0.221,0.201,32.74,3.26,0.637,dans la marge du hasard

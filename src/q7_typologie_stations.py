@@ -47,7 +47,7 @@ def analyse_stations():
           interventions_moy=("interventions_mois", "mean"),
           dep_matin_moy=("dep_matin", "mean"),
           arr_matin_moy=("arr_matin", "mean"),
-          taux_vidage_moy=("taux_vidage", "mean"),
+          taux_vidage_moy=("part_departs", "mean"),
       )
       .round(1)
   )

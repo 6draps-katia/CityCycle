@@ -125,7 +125,22 @@ def politique_req(df_stations, df_trajets):
     fig.savefig(fig_flux, dpi=150)
     plt.close(fig)
 
-    figures = [str(f.relative_to(RACINE)) for f in (fig_interventions, fig_flux)]
+    # Solde moyen du matin par cluster (figure de Katia)
+    solde_par_cluster = stations.groupby("cluster")["solde_matin"].mean()
+    couleurs_barres = ["#d9534f" if v < 0 else "#2e9e6b" for v in solde_par_cluster]
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.bar(solde_par_cluster.index.astype(str), solde_par_cluster.values, color=couleurs_barres)
+    ax.axhline(0, color="black", linewidth=1)
+    ax.set_title("Solde moyen du matin (arrivées - départs) par cluster", fontweight="bold")
+    ax.set_xlabel("Cluster")
+    ax.set_ylabel("Solde moyen (arrivées - départs)")
+    ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
+    fig_solde = FIG_DIR / "q8_solde.png"
+    fig.savefig(fig_solde, dpi=150)
+    plt.close(fig)
+
+    figures = [str(f.relative_to(RACINE)) for f in (fig_interventions, fig_flux, fig_solde)]
     return tableau, figures
 
 

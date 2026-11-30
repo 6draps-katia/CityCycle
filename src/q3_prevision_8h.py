@@ -102,7 +102,8 @@ def run(stations, trajets, abonnes):
         meme_periode[i] = False
         erreurs_periode.append(y[meme_periode].mean() - y[i])
     rmse_periode = rmse(erreurs_periode)
-    gain = 100 * (rmse_global - rmse_knn) / rmse_global
+    # Gain mesuré contre la meilleure référence (la moyenne par période), pas la plus faible
+    gain = 100 * (rmse_periode - rmse_knn) / rmse_periode
 
     # Prévision finale : modèle appris sur toutes les lignes
     modele = KNeighborsRegressor(n_neighbors=k_final).fit(Xs, y)
@@ -178,6 +179,9 @@ def run(stations, trajets, abonnes):
             f"(≈ {total_semaine / n_stations:.2f} départ par station, et {comparaison}) : "
             f"seul l'écart semaine/week-end est net"
         ),
-        "gain": f"{gain:.1f} % d'erreur en moins que la moyenne globale",
+        "gain": (
+            f"{gain:+.1f} % d'erreur par rapport à la moyenne par période, la meilleure "
+            "référence simple (positif = k-NN meilleur)"
+        ),
         "figures": [chemin_figure],
     }

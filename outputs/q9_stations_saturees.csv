@@ -1,0 +1,9 @@
+station_id,type_quartier,capacite,mouvements,mvt_par_place,longitude_km,latitude_km
+ST284,bureaux,8.0,12.0,1.5,4.793,5.985
+ST298,université,8.0,11.0,1.375,7.258,2.74
+ST300,bureaux,11.0,15.0,1.3636363636363635,8.049,2.229
+ST292,bureaux,8.0,10.0,1.25,7.802,3.074
+ST224,bureaux,15.0,18.0,1.2,2.829,2.791
+ST275,gare,8.0,9.0,1.125,4.782,6.17
+ST286,résidentiel,12.0,13.0,1.0833333333333333,4.803,5.707
+ST246,gare,9.0,9.0,1.0,2.202,1.983

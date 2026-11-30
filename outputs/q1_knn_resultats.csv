@@ -1,0 +1,13 @@
+variables,k,A->B precision,A->B rappel,A->B F1,A->B trouvés,CV F1,CV trouvés
+heure seule,1,0.0,0.0,0.0,0/14,0.1,12/101
+heure seule,3,0.0,0.0,0.0,0/14,0.06,5/101
+heure seule,5,0.0,0.0,0.0,0/14,0.0,0/101
+heure seule,11,0.0,0.0,0.0,0/14,0.0,0/101
+"heure + position (x, y)",1,0.0,0.0,0.0,0/14,0.06,6/101
+"heure + position (x, y)",3,0.0,0.0,0.0,0/14,0.03,2/101
+"heure + position (x, y)",5,0.0,0.0,0.0,0/14,0.0,0/101
+"heure + position (x, y)",11,0.0,0.0,0.0,0/14,0.0,0/101
+heure + toutes caractéristiques,1,0.0,0.0,0.0,0/14,0.07,7/101
+heure + toutes caractéristiques,3,0.0,0.0,0.0,0/14,0.0,0/101
+heure + toutes caractéristiques,5,0.0,0.0,0.0,0/14,0.0,0/101
+heure + toutes caractéristiques,11,0.0,0.0,0.0,0/14,0.0,0/101

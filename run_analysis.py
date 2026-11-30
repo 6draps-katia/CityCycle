@@ -24,21 +24,10 @@ import sys
 import traceback
 from pathlib import Path
 
-import pandas as pd
-
 RACINE = Path(__file__).resolve().parent
 DOSSIER_SRC = RACINE / "src"
 NB_QUESTIONS = 9
 CLES = ["question", "chiffre_cle", "methode", "verification", "decision", "gain", "figures"]
-
-
-def trouver(nom):
-    """Cherche un fichier de données dans le projet, sans entrer dans .venv ni .git."""
-    for dossier, sous_dossiers, fichiers in os.walk(RACINE):
-        sous_dossiers[:] = [d for d in sous_dossiers if d not in (".venv", ".git", "__pycache__")]
-        if nom in fichiers:
-            return Path(dossier) / nom
-    sys.exit(f"Fichier introuvable : {nom} (cherché dans {RACINE})")
 
 
 def lister_modules():
@@ -92,13 +81,12 @@ def main():
     parser.add_argument("--question", type=int, help="ne lancer que cette question (par exemple 3)")
     args = parser.parse_args()
 
-    stations = pd.read_csv(trouver("stations_clean.csv"))
-    trajets = pd.read_csv(trouver("trajets_clean.csv"))
-    abonnes = pd.read_csv(trouver("abonnes_clean.csv"))
-    print(f"Données : {len(stations)} stations, {len(trajets)} trajets, {len(abonnes)} abonnés\n")
-
     os.chdir(RACINE)                       # les sorties vont dans outputs/ à la racine
-    sys.path.insert(0, str(DOSSIER_SRC))   # pour que « import q3_... » fonctionne
+    sys.path.insert(0, str(DOSSIER_SRC))   # pour importer data_loader et les modules q*
+
+    from data_loader import get_prepared_dataset
+    stations, trajets, abonnes = get_prepared_dataset()
+    print(f"Données : {len(stations)} stations, {len(trajets)} trajets, {len(abonnes)} abonnés\n")
 
     modules = lister_modules()
     numeros = [args.question] if args.question else range(1, NB_QUESTIONS + 1)

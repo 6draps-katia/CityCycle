@@ -1,15 +1,22 @@
 """Q1 - Les stations à problème sont-elles toujours les mêmes, et à quelles heures ?
 
-Méthode (cours : statistiques descriptives + corrélation de rang + test de permutation)
-  1. solde net = arrivées - départs, par station et par heure (features.py) ;
-  2. on coupe les trajets en deux groupes de jours, on classe les stations par
-     solde dans chaque groupe, et on mesure l'accord des deux classements par la
-     corrélation de rang de Spearman (robuste aux valeurs extrêmes, pas besoin de
-     normalité, adaptée à des soldes entiers très discrets) ;
-  3. on compare ce rho à celui qu'on obtiendrait par pur hasard (permutation des
-     étiquettes de jours) : sans cette référence, un rho de 0,1 ne veut rien dire ;
-  4. on teste aussi, station par station, si le déséquilibre dépasse le hasard
-     (z binomial, seuil corrigé pour 140 tests).
+Définition (fixée par l'équipe) : une station est « à problème » à une heure
+donnée quand son solde net (arrivées - départs) est >= 2 ou <= -2.
+-> étiquette binaire par couple (station, heure) : probleme = |solde| >= 2.
+
+Méthode (cours : kNN, classification)
+  1. descriptif : combien de cas à problème, quelles heures, quelles stations ;
+  2. stabilité : on construit l'étiquette séparément sur deux groupes de jours
+     (A = lundi et mercredi, B = mardi et jeudi, deux jours chacun). On entraîne un
+     kNN sur A et on regarde s'il retrouve les cas à problème de B à partir de
+     l'heure et des caractéristiques de la station. Si les problèmes sont toujours
+     les mêmes (mêmes stations, mêmes heures), A permet de prédire B ; sinon, non ;
+  3. même chose en validation croisée sur toute la période, pour ne pas dépendre
+     d'un seul découpage de jours.
+
+Les cas à problème sont rares (~3 %) : on évalue donc par précision, rappel et F1
+sur la classe « problème », pas par l'accuracy (répondre toujours « pas de
+problème » aurait déjà ~97 % d'accuracy).
 
 Lancer depuis la racine du projet :  python3 src/q1_stations_problems.py
 """
@@ -20,80 +27,123 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.stats import spearmanr
+from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
-from data_loader import get_prepared_dataset
-from features import flux_station_heure, preparer_trajets
+try:  # importé par run_analysis.py (package src)
+    from .data_loader import HEURES_POINTE, get_prepared_dataset
+    from .features import flux_station_heure, preparer_trajets
+except ImportError:  # lancé directement : python3 src/q1_stations_problems.py
+    from data_loader import HEURES_POINTE, get_prepared_dataset
+    from features import flux_station_heure, preparer_trajets
 
 RACINE = Path(__file__).resolve().parent.parent
 SORTIE = RACINE / "outputs"
 FIG = SORTIE / "figures"
-rng = np.random.default_rng(42)
 
-TRANCHES = {
-    "journée entière": (0, 23),
-    "matin 6-9 h": (6, 9),       # mêmes bornes que features.profil_stations
-    "journée 10-15 h": (10, 15),
-    "soir 16-19 h": (16, 19),
-}
-SEMAINE = ["lun", "mar", "mer", "jeu", "ven"]
-SPLITS = {
-    "semaine vs week-end": (SEMAINE, ["sam", "dim"]),
-    "lun-mer-ven vs mar-jeu": (["lun", "mer", "ven"], ["mar", "jeu"]),
-}
-
-
-def solde_par_station(trajets, stations):
-    a = trajets.groupby("station_arrivee").size().reindex(stations).fillna(0)
-    d = trajets.groupby("station_depart").size().reindex(stations).fillna(0)
-    return a - d
+SEUIL_PROBLEME = 2                      # |solde| >= 2 -> station à problème
+# Deux groupes de MÊME taille (2 jours chacun) : le seuil |solde| >= 2 est
+# appliqué à des soldes cumulés sur le même nombre de jours, donc comparables.
+# (Avant : A = 3 jours, B = 2 jours -> A franchissait plus souvent le seuil.)
+GROUPE_A = ["lun", "mer"]               # entraînement
+GROUPE_B = ["mar", "jeu"]               # test
+K_VALEURS = [1, 3, 5, 11]
+# Heures de pointe du projet (data_loader.HEURES_POINTE = 7, 8, 9, 16, 17, 18)
+TEXTE_POINTE = "7 h - 9 h et 16 h - 18 h"
+NOMS_JOURS = {"lun": "lundi", "mar": "mardi", "mer": "mercredi", "jeu": "jeudi",
+              "ven": "vendredi", "sam": "samedi", "dim": "dimanche"}
 
 
-def stabilite(trajets, stations, n_perm=500):
+def noms(groupe):
+    """['lun', 'mer'] -> 'lundi et mercredi'."""
+    return " et ".join(NOMS_JOURS[j] for j in groupe)
+
+
+def ajouter_etiquette(flux):
+    f = flux.copy()
+    f["probleme"] = (f.solde.abs() >= SEUIL_PROBLEME).astype(int)
+    return f
+
+
+def jeux_de_variables(f):
+    """Trois jeux de variables, du plus simple au plus riche."""
+    carac = f[["longitude_km", "latitude_km", "capacite", "altitude_m"]].copy()
+    quartiers = pd.get_dummies(f["type_quartier"]).astype(float)
+    return {
+        "heure seule": f[["heure"]],
+        "heure + position (x, y)": f[["heure", "longitude_km", "latitude_km"]],
+        "heure + toutes caractéristiques": pd.concat([f[["heure"]], carac, quartiers], axis=1),
+    }
+
+
+def scores(y_vrai, y_pred):
+    return {
+        "precision": precision_score(y_vrai, y_pred, zero_division=0),
+        "rappel": recall_score(y_vrai, y_pred, zero_division=0),
+        "F1": f1_score(y_vrai, y_pred, zero_division=0),
+        "vrais_positifs": int(((y_vrai == 1) & (y_pred == 1)).sum()),
+        "positifs_predits": int(y_pred.sum()),
+    }
+
+
+def knn_stabilite(flux_a, flux_b, flux_tout):
+    """kNN entraîné sur A -> testé sur B, et validation croisée sur toute la période."""
+    xa, xb, xt = jeux_de_variables(flux_a), jeux_de_variables(flux_b), jeux_de_variables(flux_tout)
+    ya, yb, yt = flux_a.probleme.values, flux_b.probleme.values, flux_tout.probleme.values
+    cv = StratifiedKFold(5, shuffle=True, random_state=0)
     lignes = []
-    for nom_split, (ga, gb) in SPLITS.items():
-        for nom_tr, (h0, h1) in TRANCHES.items():
-            t = trajets[trajets.heure.between(h0, h1) & trajets.jour.isin(ga + gb)]
-            est_a = t.jour.isin(ga).values
-            rho = spearmanr(solde_par_station(t[est_a], stations),
-                            solde_par_station(t[~est_a], stations))[0]
-            nuls = []
-            for _ in range(n_perm):
-                p = rng.permutation(est_a)
-                nuls.append(spearmanr(solde_par_station(t[p], stations),
-                                      solde_par_station(t[~p], stations))[0])
+    for nom in xa:
+        for k in K_VALEURS:
+            modele = make_pipeline(StandardScaler(), KNeighborsClassifier(k))
+            modele.fit(xa[nom], ya)
+            ab = scores(yb, modele.predict(xb[nom]))
+            pred_cv = cross_val_predict(
+                make_pipeline(StandardScaler(), KNeighborsClassifier(k)), xt[nom], yt, cv=cv)
+            cvs = scores(yt, pred_cv)
             lignes.append({
-                "groupes": nom_split, "tranche": nom_tr, "n_trajets": len(t),
-                "rho": round(rho, 3), "rho_hasard_moyen": round(float(np.mean(nuls)), 3),
-                "rho_hasard_p95": round(float(np.percentile(nuls, 95)), 3),
-                "p_permutation": round(float((np.array(nuls) >= rho).mean()), 3),
+                "variables": nom, "k": k,
+                "A->B precision": round(ab["precision"], 2), "A->B rappel": round(ab["rappel"], 2),
+                "A->B F1": round(ab["F1"], 2), "A->B trouvés": f"{ab['vrais_positifs']}/{int(yb.sum())}",
+                "CV F1": round(cvs["F1"], 2), "CV trouvés": f"{cvs['vrais_positifs']}/{int(yt.sum())}",
             })
     return pd.DataFrame(lignes)
 
 
-def desequilibre_station(trajets, stations):
-    a = trajets.groupby("station_arrivee").size().reindex(stations).fillna(0)
-    d = trajets.groupby("station_depart").size().reindex(stations).fillna(0)
-    n = a + d
-    df = pd.DataFrame({"station": stations, "departs": d.values, "arrivees": a.values,
-                       "solde": (a - d).values})
-    df["z"] = df.solde / np.sqrt(n.replace(0, np.nan).values)
-    return df
-
-
-def figure_heatmap(flux, desq, trajets):
-    top = desq.reindex(desq.solde.abs().sort_values(ascending=False).index).head(25)
-    top = top.sort_values("solde")
+def figure_heures(flux):
+    """Nombre de cas à problème par heure, séparés en 'se vide' / 'se remplit'."""
+    p = flux[flux.probleme == 1]
     heures = list(range(5, 24))
-    M = (flux[flux.station.isin(top.station)]
+    vide = p[p.solde <= -SEUIL_PROBLEME].groupby("heure").size().reindex(heures, fill_value=0)
+    plein = p[p.solde >= SEUIL_PROBLEME].groupby("heure").size().reindex(heures, fill_value=0)
+    fig, ax = plt.subplots(figsize=(10, 4.8))
+    ax.bar(heures, vide, color="#b2182b", label=f"se vide (solde <= -{SEUIL_PROBLEME})")
+    ax.bar(heures, plein, bottom=vide, color="#2166ac", label=f"se remplit (solde >= {SEUIL_PROBLEME})")
+    ax.set_xticks(heures)
+    ax.set_xlabel("heure de la journée")
+    ax.set_ylabel("nombre de cas station-heure à problème")
+    ax.set_title(f"Q1 - À quelles heures les stations sont-elles à problème ? ({len(p)} cas sur {len(flux)})")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(FIG / "q1_problemes_par_heure.png", dpi=150)
+    plt.close(fig)
+
+
+def figure_heatmap(flux):
+    """Solde par heure des 25 stations les plus déséquilibrées (solde total)."""
+    total = flux.groupby("station").solde.sum()
+    top = total.reindex(total.abs().sort_values(ascending=False).index).head(25).sort_values()
+    heures = list(range(5, 24))
+    M = (flux[flux.station.isin(top.index)]
          .pivot(index="station", columns="heure", values="solde")
-         .reindex(index=top.station, columns=heures))
-    fig, (ax, ax2) = plt.subplots(
-        2, 1, figsize=(11, 11), gridspec_kw={"height_ratios": [4, 1.3]}, sharex=False)
+         .reindex(index=top.index, columns=heures))
+    fig, ax = plt.subplots(figsize=(11, 8))
     lim = max(2, np.abs(M.values).max())
     im = ax.imshow(M.values, cmap="RdBu", vmin=-lim, vmax=lim, aspect="auto")
     ax.set_xticks(range(len(heures)), heures)
-    ax.set_yticks(range(len(M)), [f"{s}  (total {int(v):+d})" for s, v in zip(top.station, top.solde)])
+    ax.set_yticks(range(len(M)), [f"{s}  (total {int(v):+d})" for s, v in top.items()])
     for i in range(M.shape[0]):
         for j in range(M.shape[1]):
             v = M.values[i, j]
@@ -101,62 +151,104 @@ def figure_heatmap(flux, desq, trajets):
                 ax.text(j, i, f"{int(v):+d}", ha="center", va="center", fontsize=7,
                         color="white" if abs(v) >= 2 else "black")
     ax.set_title("Q1 - Solde net (arrivées - départs) des 25 stations les plus déséquilibrées, par heure\n"
-                 "rouge = se vide (plus de départs)   bleu = se remplit (plus d'arrivées)", fontsize=11)
+                 "rouge = se vide   bleu = se remplit   (cases à |solde| >= 2 = à problème)", fontsize=11)
     ax.set_xlabel("heure de la journée")
-    fig.colorbar(im, ax=ax, label="solde (vélos)", shrink=0.6, pad=0.01)
-    par_h = trajets.groupby("heure").size().reindex(range(5, 24), fill_value=0)
-    ax2.bar(range(len(par_h)), par_h.values, color="#4c6a92")
-    ax2.set_xticks(range(len(par_h)), par_h.index)
-    ax2.set_ylabel("trajets")
-    ax2.set_title("Quand le réseau est sollicité : pointes 7-9 h et 15-18 h", fontsize=10)
-    ax2.set_xlabel("heure de départ")
+    fig.colorbar(im, ax=ax, label="solde (vélos)", shrink=0.7, pad=0.01)
     fig.tight_layout()
     fig.savefig(FIG / "q1_heatmap_solde.png", dpi=150)
     plt.close(fig)
 
 
-def figure_stabilite(trajets, stations):
-    a = solde_par_station(trajets[trajets.jour.isin(SEMAINE)], stations)
-    b = solde_par_station(trajets[trajets.jour.isin(["sam", "dim"])], stations)
-    rho = spearmanr(a, b)[0]
-    fig, ax = plt.subplots(figsize=(6, 5.5))
-    jit = lambda x: x + rng.uniform(-0.18, 0.18, len(x))
-    ax.scatter(jit(a.values), jit(b.values), s=18, alpha=0.6, color="#4c6a92")
-    ax.axhline(0, color="grey", lw=0.6); ax.axvline(0, color="grey", lw=0.6)
-    ax.set_xlabel("solde en semaine (lun-ven)")
-    ax.set_ylabel("solde le week-end (sam-dim)")
-    ax.set_title(f"Une station déficitaire en semaine l'est-elle le week-end ?\nSpearman rho = {rho:+.2f} (≈ hasard)", fontsize=10)
-    fig.tight_layout()
-    fig.savefig(FIG / "q1_stabilite_semaine_weekend.png", dpi=150)
-    plt.close(fig)
-
-
-def main():
+def analyse(df_stations, df_trajets):
     FIG.mkdir(parents=True, exist_ok=True)
-    df_stations, df_trajets, _ = get_prepared_dataset()
     trajets = preparer_trajets(df_trajets)
-    flux = flux_station_heure(trajets, df_stations)
-    stations = df_stations.station_id.tolist()
 
-    stab = stabilite(trajets, stations)
-    desq = desequilibre_station(trajets, stations)
-    stab.to_csv(SORTIE / "q1_stabilite.csv", index=False)
-    desq.sort_values("z").to_csv(SORTIE / "q1_stations_desequilibre.csv", index=False)
+    flux = ajouter_etiquette(flux_station_heure(trajets, df_stations))
+    flux_a = ajouter_etiquette(flux_station_heure(trajets[trajets.jour.isin(GROUPE_A)], df_stations))
+    flux_b = ajouter_etiquette(flux_station_heure(trajets[trajets.jour.isin(GROUPE_B)], df_stations))
 
-    figure_heatmap(flux, desq, trajets)
-    figure_stabilite(trajets, stations)
+    # --- 1. descriptif
+    p = flux[flux.probleme == 1]
+    print("Cas à problème (|solde| >= %d) : %d sur %d station-heures (%.1f %%), %d stations différentes"
+          % (SEUIL_PROBLEME, len(p), len(flux), 100 * len(p) / len(flux), p.station.nunique()))
+    print("  dont se vide : %d, se remplit : %d" % ((p.solde < 0).sum(), (p.solde > 0).sum()))
+    par_heure = p.groupby("heure").size()
+    print("Par heure :", par_heure.to_dict())
+    pointe = par_heure.reindex(HEURES_POINTE).fillna(0).sum()
+    print("Part des cas aux heures de pointe (%s) : %.0f %%" % (TEXTE_POINTE, 100 * pointe / len(p)))
+    p.sort_values("solde")[["station", "heure", "solde", "type_quartier"]].to_csv(
+        SORTIE / "q1_cellules_probleme.csv", index=False)
 
-    print(stab.to_string(index=False))
-    n_test = desq.z.notna().sum()
-    seuil = 3.3  # ~ Bonferroni 5 % pour ~140 tests bilatéraux
-    print("\nStations |z|>2 : %d sur %d (hasard attendu : ~%.0f)" % ((desq.z.abs() > 2).sum(), n_test, .046 * n_test))
-    print("Stations |z|>%.1f (corrigé) :" % seuil, desq[desq.z.abs() > seuil].station.tolist())
-    print("\nVolume par heure (part des trajets) :")
-    h = trajets.groupby("heure").size() / len(trajets)
-    print(h.round(3).to_dict())
-    pointe = h.reindex([7, 8, 9, 15, 16, 17, 18]).sum()
-    print("Part des trajets entre 7-9 h et 15-18 h : %.0f %%" % (100 * pointe))
+    # --- 2. recouvrement direct entre les deux groupes de jours
+    pa = set(map(tuple, flux_a[flux_a.probleme == 1][["station", "heure"]].values))
+    pb = set(map(tuple, flux_b[flux_b.probleme == 1][["station", "heure"]].values))
+    sa, sb = {s for s, _ in pa}, {s for s, _ in pb}
+    print("\nGroupe A (%s) : %d cas, %d stations | Groupe B (%s) : %d cas, %d stations"
+          % (noms(GROUPE_A), len(pa), len(sa), noms(GROUPE_B), len(pb), len(sb)))
+    print("Cas (station, heure) présents dans A ET B : %d ; stations présentes dans A ET B : %d"
+          % (len(pa & pb), len(sa & sb)))
+
+    # --- 3. kNN
+    res = knn_stabilite(flux_a, flux_b, flux)
+    res.to_csv(SORTIE / "q1_knn_resultats.csv", index=False)
+    print("\nkNN : entraîné sur A (%s), testé sur B (%s) ; CV = validation croisée 5 plis"
+          % (noms(GROUPE_A), noms(GROUPE_B)))
+    print(res.to_string(index=False))
+    print("\nRéférence : prédire toujours 'pas de problème' = accuracy %.1f %%, F1 = 0"
+          % (100 * (1 - flux.probleme.mean())))
+
+    figure_heures(flux)
+    figure_heatmap(flux)
+
+    return {
+        "n_cas": len(p), "n_cellules": len(flux), "n_stations": p.station.nunique(),
+        "n_vide": int((p.solde < 0).sum()), "n_plein": int((p.solde > 0).sum()),
+        "par_heure": par_heure, "part_pointe": 100 * pointe / len(p),
+        "n_a": len(pa), "n_b": len(pb), "commun_cas": len(pa & pb), "commun_stations": len(sa & sb),
+        "meilleur_f1_ab": res["A->B F1"].max(), "meilleur_f1_cv": res["CV F1"].max(),
+        "reference_accuracy": 100 * (1 - flux.probleme.mean()),
+    }
+
+
+def run(stations, trajets, abonnes):
+    r = analyse(stations, trajets)
+    heure_max = int(r["par_heure"].idxmax())
+    return {
+        "question": "Q1",
+        "chiffre_cle": (
+            f"{r['n_cas']} cas à problème sur {r['n_cellules']} station-heures "
+            f"({100 * r['n_cas'] / r['n_cellules']:.1f} %), répartis sur {r['n_stations']} stations ; "
+            f"{r['part_pointe']:.0f} % tombent aux heures de pointe ({TEXTE_POINTE}, "
+            f"pic à {heure_max} h). Entre deux groupes de jours de même taille, "
+            f"{r['commun_cas']} cas (station, heure) communs et {r['commun_stations']} stations communes."
+        ),
+        "methode": (
+            f"Station à problème = |arrivées - départs| >= {SEUIL_PROBLEME} sur une heure. Stabilité : "
+            f"étiquette construite séparément sur le {noms(GROUPE_A)} et sur le {noms(GROUPE_B)} "
+            "(deux jours chacun), comptage des cas communs, puis k plus proches voisins entraîné "
+            "sur A et testé sur B, et validation croisée 5 plis. Évaluation par F1 sur la classe "
+            "rare, pas par accuracy."
+        ),
+        "verification": (
+            f"Groupe A : {r['n_a']} cas, groupe B : {r['n_b']} cas. Meilleur F1 du k-NN : "
+            f"{r['meilleur_f1_ab']:.2f} de A vers B, {r['meilleur_f1_cv']:.2f} en validation croisée. "
+            f"Référence : répondre toujours « pas de problème » donne {r['reference_accuracy']:.1f} % "
+            "d'accuracy et F1 = 0."
+        ),
+        "decision": (
+            "Les trajets ne permettent pas de démontrer que ce sont toujours les mêmes stations "
+            f"({r['commun_cas']} cas commun d'un groupe de jours à l'autre). Organiser le "
+            f"rééquilibrage par créneau horaire ({TEXTE_POINTE}) plutôt que sur une liste "
+            "fixe de stations tirée des trajets."
+        ),
+        "gain": (
+            f"Une tournée limitée aux heures de pointe ({TEXTE_POINTE}) couvre "
+            f"{r['part_pointe']:.0f} % des cas à problème."
+        ),
+        "figures": ["outputs/figures/q1_problemes_par_heure.png", "outputs/figures/q1_heatmap_solde.png"],
+    }
 
 
 if __name__ == "__main__":
-    main()
+    for cle, valeur in run(*get_prepared_dataset()).items():
+        print(f"{cle.upper()} :\n  {valeur}\n")

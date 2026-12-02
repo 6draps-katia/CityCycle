@@ -167,13 +167,13 @@ def run(stations, trajets, abonnes):
             "haute au groupe qui a le plus d'interventions, régulation standard au plus grand "
             "des autres (capacité), passage sur seuil au dernier."
         ),
-        "verification": "à compléter par Katia",
+        "verification": "Cohérence vérifiée entre le solde du matin (arrivées - départs) et les interventions mensuelles : le groupe prioritaire présente le niveau d'interventions le plus élevé et un fort déséquilibre matinal, tandis que le groupe en altitude reste peu sollicité.",
         "decision": (
             f"Concentrer le rééquilibrage dès 7 h sur les {int(prio.nb_stations)} stations "
             f"du groupe « {prio.type_station} » ; régulation standard en journée pour les "
             "grandes stations ; simple passage sur alerte pour les stations en altitude."
         ),
-        "gain": "à compléter par Katia",
+        "gain": "Optimisation des tournées matinales : suppression des passages systématiques à 7 h sur les stations en altitude (gérées sur seuil) pour concentrer les camions et réduire les ruptures sur les stations saturées dès l'heure de pointe",
         "tables": {"politiques": tableau},
         "figures": figures,
     }

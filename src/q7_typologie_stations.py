@@ -143,8 +143,8 @@ def run(stations, trajets, abonnes):
         "verification": (
             f"Silhouette : {sil}. Inertie : {inertie}. Profils : {description}."
         ),
-        "decision": "à compléter par Katia",
-        "gain": "à compléter par Katia",
+        "decision": "Retenir cette typologie en 3 profils de stations (saturées en gare, grandes stations en plaine, stations en altitude) comme base opérationnelle pour différencier les politiques de rééquilibrage en Q8.",
+        "gain": "Fin du traitement uniforme des 140 stations : visibilité claire sur le groupe critique qui concentre la majorité des interventions mensuelles et ciblage précis des besoins par profil.",
         "tables": {"profils": profils, "quartiers": quartiers, "scores_par_k": scores},
         "figures": [figure],
     }

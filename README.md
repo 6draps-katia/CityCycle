@@ -458,7 +458,7 @@ Le script charge les données nettoyées, lance chaque module `src/qN_….py`, v
 | `src/data_loader.py` | le nettoyage des données |
 | `src/features.py` | les calculs partagés (départs, arrivées et solde par station et par heure) |
 | `src/q1_…py` à `src/q9_…py` | un module par question |
-| `notebooks/` | les explorations préalables (dont `A_q2_exploration.ipynb` pour Q2) |
+| `notebooks/` | les explorations préalables  |
 | `outputs/figures/` | les graphiques |
 | `outputs/tables/` | les tableaux de résultats |
 | `docs/journal_donnees.md` | le journal des anomalies des données |
